@@ -1,0 +1,40 @@
+{
+  "name": "hotel-surya-manager",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite --host 127.0.0.1",
+    "dev:worker": "wrangler dev --config worker/wrangler.toml --ip 127.0.0.1 --port 8787",
+    "dev:api": "node --env-file=.env scripts/local-api.mjs",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test tests/*.test.mjs",
+    "db:local": "wrangler d1 migrations apply hotel-surya-db --local --config worker/wrangler.toml",
+    "db:remote": "wrangler d1 migrations apply hotel-surya-db --remote --config worker/wrangler.toml",
+    "worker:check": "wrangler deploy --dry-run --outdir .worker-build --config worker/wrangler.toml",
+    "worker:deploy": "wrangler deploy --config worker/wrangler.toml",
+    "check:deploy": "node scripts/check-deployment.mjs",
+    "scanner": "node scripts/scanner-service.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^1.31.0",
+    "pdf-lib": "^1.17.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "miniflare": "^4.20260515.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.0",
+    "wrangler": "^4.92.0"
+  }
+}

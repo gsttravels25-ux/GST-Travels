@@ -1,0 +1,14 @@
+name = "hotel-surya-api"
+main = "index.js"
+compatibility_date = "2026-08-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "hotel-surya-db"
+database_id = "432b3e3c-a064-4da3-8bfd-2425a75d8daa"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "DOCUMENTS"
+bucket_name = "hotel-surya-documents"

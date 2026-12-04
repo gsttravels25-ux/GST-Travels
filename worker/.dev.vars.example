@@ -1,0 +1,2 @@
+# Must match WORKER_API_SECRET in the root .env / Netlify.
+WORKER_API_SECRET=GENERATE_WITH_NPM_RUN_SETUP
