@@ -17,10 +17,11 @@ Open `DEPLOYMENT-GUIDE.html` in your browser for a readable version of these ins
 - Rename room labels, set default nightly rates and housekeeping flags.
 - Admin login, HttpOnly session cookies, logout revocation and durable login-attempt limits.
 - Saved server data usable across devices.
+- Channels manager with separate partner pages, room mappings and base rates, a secure adapter gateway, shared inventory, a paginated reservation inbox, and conflict review/retry.
 
-**Automatic OTA synchronization is NOT included.** Channel cards describe future connections; they do not import reservations or update MakeMyTrip, Booking.com, Agoda or other platforms. Enter online bookings manually and update platform availability manually until a provider connector is implemented and tested.
+**Native OTA adapters are not connected.** The Channels manager accepts normalized reservation updates from a trusted adapter or administrator and updates Guest stays and room inventory together. A partner's approved API access and a provider-specific adapter are still needed to receive actual OTA messages and publish inventory. Adding a property ID, link or key alone does not connect a platform. See [channel manager setup and adapter contract](docs/channel-manager.md).
 
-This version has one administrator account, not separate staff roles. Housekeeping flags alone do not block calendar inventory. It has no payment gateway, automated invoices, restaurant POS, provider webhooks or automated backups. Room numbers are provisional. Capacity is assumed to be 2 guests for Double and 3 for Triple. Rates are unset initially.
+This version has one administrator account, not separate staff roles. Housekeeping flags exclude rooms from channel inventory until Ready, but do not block manual calendar reservations. It has no payment gateway, automated invoices, restaurant POS, native provider adapters or automated backups. Room numbers are provisional. Capacity is assumed to be 2 guests for Double and 3 for Triple. Rates are unset initially.
 
 ## 1. Install the tools
 
@@ -202,6 +203,8 @@ Open your Netlify project → **Project configuration → Environment variables*
 
 For each row, paste the value without the `KEY=` prefix and without quotation marks. Mark secret values as sensitive where Netlify offers that option.
 
+If the login page reports **Server setup is incomplete**, one or more of these six variables is missing or empty in the deployed Function. The updated warning lists their names without showing any values. The local `.env` file is not automatically uploaded to Netlify. Add the values in the project's environment settings, check that they apply to the deployment context and include **Functions** (or all scopes), then create a new deploy. Setting values only for Builds is insufficient. Use the generated hash for `ADMIN_PASSWORD_HASH`, not your plain password.
+
 `APP_ORIGIN` and `WORKER_API_URL` in your local `.env` can remain the localhost values for development. **The production values are set separately in Netlify.**
 
 After saving, go to **Deploys → Trigger deploy → Deploy project**. Environment changes need a new deployment to apply to deployed functions. Use the production URL for login; deploy-preview URLs are not authorized by a production `APP_ORIGIN`.
@@ -379,6 +382,7 @@ Add your domain through Netlify's domain settings and follow its DNS instruction
 | `Server setup is incomplete` | Set all six Netlify variables, enable Functions/runtime scope, and redeploy. |
 | `Server security configuration is invalid` | Secrets must be at least 32 characters. Use the generated hash. Use HTTPS origins in production. |
 | `Request origin does not match APP_ORIGIN` | Match the browser's exact scheme and domain; no trailing slash. Check custom domains and preview URLs. |
+| Login succeeds but the dashboard says `Please sign in` inside Netlify's preview | Open the live app in its own browser tab and sign in there. The app uses a Strict session cookie, which cross-site embedded previews can block. The updated frontend confirms the saved session before opening the dashboard. |
 | `Worker secret does not match Netlify` | Set the exact same Worker API secret on both services. |
 | `Cannot reach the Cloudflare Worker` | Check Worker URL, deployment, account restrictions and Worker logs. |
 | `Database operation failed` | Check D1 binding `DB`, real database ID and successful remote migrations. |
@@ -387,7 +391,8 @@ Add your domain through Netlify's domain settings and follow its DNS instruction
 | `Too many login attempts` | Wait 15 minutes. The limit applies to the client IP, including successful login attempts. |
 | Local tests succeed but live data is absent | Local D1 and remote D1 are separate. Run remote migrations; local records do not transfer. |
 | Room shows cleaning but can still be reserved | Cleaning flags are reminders. For a dated closure, add a zero-value maintenance reservation; this is a workaround, not a separate room-block module. |
-| Online platforms do not update | Expected: this package has no live OTA integration. |
+| Online platforms do not update | Native OTA adapters and provider-approved credentials are still required. Configuring a Channels property/key only prepares the adapter gateway. |
+| Channel manager asks for migration 0004, or booking saves fail after update | Apply pending D1 migrations, then deploy the updated Worker and frontend together. |
 
 ## File map
 
@@ -396,6 +401,7 @@ Add your domain through Netlify's domain settings and follow its DNS instruction
 | `src/App.tsx` | Dashboard, calendar, reservations, rooms and settings |
 | `src/Payments.tsx` | Room balances, payment/refund forms and payment history |
 | `src/Documents.tsx` | Document uploads, customer lookup and scanner controls |
+| `src/Channels.tsx` / `src/ChannelManager.tsx` | Partner pages, connections, mappings, inventory and booking activity |
 | `src/main.tsx` | Login screen and app entry |
 | `src/styles.css` | Responsive styling |
 | `shared/hotel.js` | Exact room inventory, sources and date helpers |
@@ -407,6 +413,9 @@ Add your domain through Netlify's domain settings and follow its DNS instruction
 | `worker/migrations/0001_initial.sql` | Database schema |
 | `worker/migrations/0002_payments.sql` | Payment ledger, balance guards and opening-balance migration |
 | `worker/migrations/0003_guest_documents.sql` | Customer document metadata |
+| `worker/migrations/0004_channel_manager.sql` | Partner connections, reservation revisions, delivery log and inventory queue |
+| `worker/channel-manager.js` / `worker/bookings.js` | Secure adapter gateway and shared transactional booking engine |
+| `docs/channel-manager.md` | Setup, adapter contract and operational limits |
 | `worker/documents.js` | Private document upload, search and download API |
 | `scripts/scanner-service.mjs` | Paired local scanner helper for Windows |
 | `scripts/windows-scan.ps1` | Windows WIA discovery and single-page JPEG acquisition |
@@ -416,7 +425,7 @@ Add your domain through Netlify's domain settings and follow its DNS instruction
 
 ## Costs and integration limits
 
-You are deploying to your own accounts. Hosting, Functions, Workers and D1 are subject to each provider's current usage limits and billing settings; this package does not promise unlimited free hosting. An Aiosell or other channel-manager API plan is separate. Do not purchase an API plan expecting that simply pasting a key will activate synchronization: reservation webhooks, provider mapping, update queues, retry handling and reconciliation still need to be implemented.
+You are deploying to your own accounts. Hosting, Functions, Workers and D1 are subject to each provider's current usage limits and billing settings; this package does not promise unlimited free hosting. The included channel manager has no additional software subscription, but provider API access may have its own eligibility, certification and commercial terms. Native provider adapters, outbound scheduling and provider reconciliation still need to be implemented and tested. Simply pasting an API key will not activate synchronization.
 
 The public website shell contains no guest records; data endpoints require login. This is an administrator-only first release, not a multi-tenant SaaS or a separately audited production hotel system. Review your guest-data practices and keep backups before relying on it for day-to-day operations.
 

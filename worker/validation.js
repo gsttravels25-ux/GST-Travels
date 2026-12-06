@@ -4,6 +4,18 @@ import {HttpError} from '../shared/http.js';
 import {documentIdValid} from '../shared/documents.js';
 export function validateDocumentIds(ids){if(!Array.isArray(ids)||ids.length>20||ids.some(id=>!documentIdValid(id))||new Set(ids).size!==ids.length)throw new HttpError('Choose up to 20 different saved documents for this entry.');return [...ids];}
 const text=(v,name,max=2000)=>{if(typeof v!=='string'||v.length>max)throw new HttpError(`Invalid ${name}.`);return v.trim();};
+export function validateChannelPages(body){
+ if(!body||!channels.slice(3).includes(body.partner)||!Array.isArray(body.pages)||body.pages.length>20)throw new HttpError('Choose a booking partner and up to 20 pages.');
+ const ids=new Set(),pages=body.pages.map(page=>{
+  if(!page||!documentIdValid(page.id)||ids.has(page.id))throw new HttpError('Choose different valid pages for this partner.');
+  ids.add(page.id);const title=text(page.title,'page name',100),address=text(page.url,'page URL',2048);
+  if(!title||/[\u0000-\u001f]/.test(title+address))throw new HttpError('Enter a page name and a valid website URL.');
+  let url;try{url=new URL(address)}catch{throw new HttpError('Enter a full website URL, starting with https://.');}
+  if(!['https:','http:'].includes(url.protocol)||url.username||url.password)throw new HttpError('Use an HTTP or HTTPS website URL without login credentials.');
+  return {id:page.id,title,url:url.href};
+ });
+ return {partner:body.partner,pages};
+}
 export function validatePayment(p){
  if(!p||typeof p!=='object'||Array.isArray(p))throw new HttpError('Invalid payment.');
  for(const key of ['id','bookingId'])if(typeof p[key]!=='string'||!/^[0-9a-f-]{36}$/.test(p[key]))throw new HttpError('Invalid payment or reservation ID.');

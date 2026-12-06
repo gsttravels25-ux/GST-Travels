@@ -42,6 +42,15 @@ test('bad password and cross-site login are rejected',async()=>{assert.equal((aw
 test('login attempts are limited across serverless instances',async()=>{for(let i=0;i<10;i++)assert.equal((await worker('/internal/login-attempt',{key:'test-login-limiter-key'})).status,200);assert.equal((await worker('/internal/login-attempt',{key:'test-login-limiter-key'})).status,429);});
 test('session token tampering, expiry and password change invalidate session',()=>{const now=Date.now();const s=makeSession(settings,now);assert.ok(parseSession(s.token,settings,now));assert.equal(parseSession(s.token+'x',settings,now),null);assert.equal(parseSession(s.token,settings,now+13*3600000),null);assert.equal(parseSession(s.token,{...settings,ADMIN_PASSWORD_HASH:'changed'},now),null);assert.match(sessionCookie(s.token,settings),/^__Host-surya_session=/);});
 test('missing server configuration fails closed',async()=>{const h=createHandler({env:{}});assert.equal((await h(req('/api/session'))).status,503);});
+test('Netlify setup errors name all missing variables without exposing configured values',async()=>{
+ const required=['APP_ORIGIN','WORKER_API_URL','WORKER_API_SECRET','SESSION_SECRET','ADMIN_USERNAME','ADMIN_PASSWORD_HASH'];
+ const empty=await createHandler({env:{}})(req('/api/session'));assert.equal(empty.status,503);const all=await empty.json();for(const key of required)assert.ok(all.error.includes(key));
+ for(const key of required){
+  const env={...settings,[key]:'  '},response=await createHandler({env})(req('/api/session'));assert.equal(response.status,503);
+  const {error}=await response.json();assert.ok(error.includes('Missing Netlify environment variables: '+key+'.'));assert.match(error,/Functions scope.*redeploy/);
+  for(const name of ['WORKER_API_SECRET','SESSION_SECRET','ADMIN_PASSWORD_HASH'])if(name!==key)assert.ok(!error.includes(settings[name]));
+ }
+});
 
 const payment=(bookingId,amount=100,extra={})=>({id:crypto.randomUUID(),bookingId,kind:'Payment',amount,method:'UPI',paidOn:'2026-01-02',reference:'test-receipt',notes:'Test transaction',...extra});
 const pay=p=>worker('/hotel',{action:'payment',payment:p});
@@ -132,6 +141,26 @@ test('document search pagination is bounded and downloadable files require valid
  const result=await (await worker('/documents?limit=1')).json();assert.equal(result.documents.length,1);assert.equal(result.hasMore,true);const next=await (await worker('/documents?limit=1&offset=1')).json();assert.notEqual(next.documents[0].id,result.documents[0].id);
  assert.equal((await worker('/documents?offset=0.5')).status,400);assert.equal((await worker('/documents/fake/file')).status,404);assert.equal((await worker(`/documents/${crypto.randomUUID()}/file`)).status,404);
 });
+test('the document library returns separate pages of 10 or 20 documents for browsing and customer searches',async()=>{
+ const ids=[];
+ for(let index=0;index<21;index++){
+  const input=doc({guestName:'Page Limit Guest',title:'Library document '+(index+1)}),response=await worker('/documents',input);
+  assert.equal(response.status,200,await response.clone().text());ids.push(input.id);
+ }
+ const orders=[];
+ for(const [limit,lengths] of [[10,[10,10,1]],[20,[20,1]]]){
+  const browsing=await (await worker('/documents?limit='+limit)).json();assert.equal(browsing.documents.length,limit);assert.equal(browsing.hasMore,true);
+  const found=[];
+  for(let page=0;page<lengths.length;page++){
+   const result=await (await worker(`/documents?q=page%20limit%20guest&limit=${limit}&offset=${page*limit}`)).json();
+   assert.equal(result.documents.length,lengths[page]);assert.equal(result.hasMore,page<lengths.length-1);found.push(...result.documents.map(document=>document.id));
+  }
+  assert.deepEqual([...found].sort(),[...ids].sort());orders.push(found);
+ }
+ assert.deepEqual(orders[0],orders[1]);
+ const empty=await (await worker('/documents?q=page%20limit%20guest&limit=10&offset=30')).json();assert.deepEqual(empty.documents,[]);assert.equal(empty.hasMore,false);
+});
+
 test('documents remain protected by admin sessions and origin checks, including binary files',async()=>{
  const input=doc({guestName:'Authenticated Document Guest'});assert.equal((await worker('/documents',input)).status,200);
  for(const path of ['/api/documents',`/api/documents/${input.id}/file`])assert.equal((await handler(req(path))).status,401);
@@ -200,11 +229,21 @@ test('one previous customer document can be explicitly reused for multiple stays
  for(const id of ids){const data=await (await worker('/documents?bookingId='+id)).json();assert.equal(data.documents.length,1);assert.equal(data.documents[0].id,documentId)}
  const stored=await db.prepare('SELECT COUNT(*) AS count FROM guest_documents WHERE id=?').bind(documentId).first();assert.equal(stored.count,1);
 });
+test('a two-character guest name can find and reuse a previous document at check-in',async()=>{
+ const documentId=await entryDocument({guestName:'saravana'});
+ const search=await (await worker('/documents?q=sa')).json();assert.ok(search.documents.some(d=>d.id===documentId));
+ const entry={...entryBase,guest:'sa',phone:'',room:'202',documentIds:[documentId]};
+ const wrongPhone=await post({...entry,phone:'1111111111'});assert.equal(wrongPhone.status,400);assert.match((await wrongPhone.json()).error,/match the guest name and phone/);
+ const response=await post(entry);assert.equal(response.status,200,await response.clone().text());const id=(await response.json()).id;
+ const reopened=(await hotel()).bookings.find(b=>b.id===id);assert.equal(reopened.guest,'sa');assert.deepEqual(reopened.documentIds,[documentId]);
+ const linked=await (await worker('/documents?bookingId='+id)).json();assert.deepEqual(linked.documents.map(d=>d.id),[documentId]);
+});
+
 test('invalid, missing or different-customer document assignments are rejected',async()=>{
  const documentId=await entryDocument();
  for(const documentIds of [null,'bad',[null],['fake'],[documentId,documentId],Array.from({length:21},()=>crypto.randomUUID())]){const response=await post({...entryBase,room:'102',documentIds});assert.equal(response.status,400)}
  assert.equal((await post({...entryBase,room:'102',documentIds:[crypto.randomUUID()]})).status,400);
- const otherName=await entryDocument({guestName:'Another entry guest'}),otherPhone=await entryDocument({phone:'1111111111'});
+ const otherName=await entryDocument({guestName:'Different customer'}),otherPhone=await entryDocument({phone:'1111111111'});
  for(const wrong of [otherName,otherPhone]){const response=await post({...entryBase,room:'102',documentIds:[wrong]});assert.equal(response.status,400);assert.match((await response.json()).error,/match the guest name and phone/)}
  const correct=await post({...entryBase,room:'102',guest:'  ENTRY  GUEST ',phone:'+91 98765 43210',documentIds:[documentId]});assert.equal(correct.status,200,await correct.clone().text());
 });
@@ -225,4 +264,43 @@ test('a confirmed entry can change its attachment selection while cancelled entr
 test('entry attachment filters remain authenticated and reject malformed selections',async()=>{
  assert.equal((await handler(req('/api/documents?bookingId='+crypto.randomUUID()))).status,401);
  for(const path of ['/documents?ids=fake','/documents?bookingId=fake','/documents?ids='+Array.from({length:21},()=>crypto.randomUUID()).join(',')])assert.equal((await worker(path)).status,400);
+});
+
+test('partner pages save independently, reopen and survive edits to another partner or room settings',async()=>{
+ const first={id:crypto.randomUUID(),title:'Property listing',url:'https://example.test/property'},second={id:crypto.randomUUID(),title:'Partner dashboard',url:'https://example.test/dashboard'};
+ const responses=await Promise.all([worker('/hotel',{action:'channel-pages',partner:'MakeMyTrip',pages:[first]}),worker('/hotel',{action:'channel-pages',partner:'Booking.com',pages:[second]})]);
+ for(const response of responses)assert.equal(response.status,200,await response.clone().text());
+ let data=await hotel();assert.deepEqual(data.channelPages.MakeMyTrip,[first]);assert.deepEqual(data.channelPages['Booking.com'],[second]);
+ const edited={...second,title:'Updated dashboard',url:'https://example.test/new-dashboard'};
+ assert.equal((await worker('/hotel',{action:'channel-pages',partner:'Booking.com',pages:[edited]})).status,200);
+ assert.equal((await worker('/hotel',{action:'settings',settings:data.settings})).status,200);
+ data=await hotel();assert.deepEqual(data.channelPages.MakeMyTrip,[first]);assert.deepEqual(data.channelPages['Booking.com'],[edited]);
+ assert.equal(data.settings.rooms.G01.name,'Ground 1');
+});
+
+test('partner page validation rejects invalid partners, duplicate pages and unsafe links without replacing saved pages',async()=>{
+ const page={id:crypto.randomUUID(),title:'Property page',url:'https://example.test/listing'},before=(await hotel()).channelPages;
+ const changes=[{partner:'Walk-in'},{partner:'Unknown'},{pages:null},{pages:[null]},{pages:[page,page]},{pages:[{...page,id:'invalid'}]},{pages:[{...page,title:''}]},{pages:[{...page,title:'bad\nname'}]},{pages:[{...page,url:'not a URL'}]},{pages:[{...page,url:'javascript:alert(1)'}]},{pages:[{...page,url:'data:text/html,test'}]},{pages:[{...page,url:'https://username:password@example.test/'}]},{pages:Array.from({length:21},()=>({...page,id:crypto.randomUUID()}))}];
+ for(const change of changes){const response=await worker('/hotel',{action:'channel-pages',partner:'MakeMyTrip',pages:[page],...change});assert.equal(response.status,400,await response.clone().text());}
+ assert.deepEqual((await hotel()).channelPages,before);
+});
+
+test('partner pages require an administrator session and reject cross-site writes',async()=>{
+ const page={id:crypto.randomUUID(),title:'Agoda property',url:'https://example.test/agoda'},body={action:'channel-pages',partner:'Agoda',pages:[page]};
+ assert.equal((await handler(req('/api/hotel',body))).status,401);
+ const login=await handler(req('/api/login',{username:'admin',password}),{ip:'partner-pages-login'}),cookie=login.headers.get('Set-Cookie').split(';')[0];
+ assert.equal((await handler(req('/api/hotel',body,cookie,'https://evil.test'))).status,403);
+ const saved=await handler(req('/api/hotel',body,cookie));assert.equal(saved.status,200,await saved.clone().text());
+ const reopened=await (await handler(req('/api/hotel',undefined,cookie))).json();assert.deepEqual(reopened.channelPages.Agoda,[page]);
+});
+
+test('channel manager requires a live administrator session and same-origin writes',async()=>{
+ const body={action:'save-connection',partner:'Traveloka',propertyId:'manager-integration',mappings:[{externalRoomTypeId:'double',name:'Double rooms',roomIds:['G01'],rate:1200}]};
+ assert.equal((await handler(req('/api/channel-manager'))).status,401);
+ assert.equal((await handler(req('/api/channel-manager',body))).status,401);
+ const login=await handler(req('/api/login',{username:'admin',password}),{ip:'channel-manager-login'}),cookie=login.headers.get('Set-Cookie').split(';')[0];
+ assert.equal((await handler(req('/api/channel-manager',body,cookie,'https://evil.test'))).status,403);
+ const saved=await handler(req('/api/channel-manager',body,cookie));assert.equal(saved.status,200,await saved.clone().text());
+ const snapshot=await (await handler(req('/api/channel-manager?partner=Traveloka&limit=10',undefined,cookie))).json();assert.equal(snapshot.connections[0].propertyId,'manager-integration');assert.equal(snapshot.inventory.partner,'Traveloka');
+ await handler(req('/api/logout',{},cookie));assert.equal((await handler(req('/api/channel-manager',undefined,cookie))).status,401);
 });

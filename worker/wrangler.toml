@@ -1,4 +1,5 @@
 name = "hotel-surya-api"
+account_id = "39bcd837aa41da78d898e743f02cc57b"
 main = "index.js"
 compatibility_date = "2026-08-01"
 workers_dev = true
@@ -6,7 +7,9 @@ workers_dev = true
 [[d1_databases]]
 binding = "DB"
 database_name = "hotel-surya-db"
-database_id = "432b3e3c-a064-4da3-8bfd-2425a75d8daa"
+database_id = "183614f4-5017-4bf7-bd7a-71e1b8fc0fbf"
+# Preserve the existing local emulator database during development.
+preview_database_id = "432b3e3c-a064-4da3-8bfd-2425a75d8daa"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
