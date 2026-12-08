@@ -1,8 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
-import {Banknote,Check,Download,History,IndianRupee,Plus,ReceiptText,Search,Undo2,Wallet,X} from 'lucide-react';
+import {Banknote,Check,History,IndianRupee,Plus,ReceiptText,Search,Undo2,Wallet,X} from 'lucide-react';
 import {rooms,today} from '../shared/hotel.js';
 import {cents,paymentMethods} from '../shared/payments.js';
-import {csvText} from '../shared/csv.js';
+import {bookingReport,paymentReport} from '../shared/reports.js';
+import ExportOptions from './ExportOptions';
 import type {Booking} from './App';
 
 export type Payment={id:string;bookingId:string;amount:number;kind:'Payment'|'Refund'|'Opening balance';method:string;paidOn:string|null;reference:string;notes:string;guest:string;room:string;createdAt:string};
@@ -37,7 +38,12 @@ export default function Payments({bookings,payments,label,onRefresh,initialBooki
   const data=await response.json();if(!response.ok)throw Error(data.error||'Unable to save this payment.');
   const savedKind=draft.kind;setDraft(null);setNotice(savedKind==='Refund'?'Refund recorded. Payment history has been updated.':'Payment recorded. Room balances have been updated.');await onRefresh();
  }catch(e){setError(e instanceof Error?e.message:'Unable to save. Retry to confirm this same payment.')}finally{setBusy(false)}}
- function exportHistory(){const rows=[['Payment ID','Reservation ID','Payment date','Guest','Room','Type','Method','Amount INR','Reference','Notes','Recorded at'],...history.map(p=>[p.id,p.bookingId,p.paidOn||'Unknown',p.guest,label(p.room),p.kind,p.method,p.amount,p.reference,p.notes,p.createdAt])];const url=URL.createObjectURL(new Blob([csvText(rows)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='hotel-surya-payment-history.csv';a.click();URL.revokeObjectURL(url)}
+ function getReport(){
+  const details=[view,`Room: ${room==='All'?'All rooms':label(room)}`,view==='Room balances'?`Balance status: ${status}`:`Type: ${kind}`,query.trim()?`Search: ${query.trim().slice(0,120)}`:'',bookingFilter!=='All'?`Reservation: ${bookings.find(b=>b.id===bookingFilter)?.guest||bookingFilter}`:'',view==='Payment history'&&from?`From: ${from}`:'',view==='Payment history'&&to?`To: ${to}`:''].filter(Boolean).join(' · ');
+  const report=view==='Room balances'?bookingReport(roomBalances,label,{title:'Room balances',filename:'hotel-surya-room-balances',details}):paymentReport(history,label,details);
+  if(view==='Payment history')report.details+=' · Opening balance dates are unknown; date filters exclude them.';
+  return report;
+ }
  function close(){if(!busy)setDraft(null)}
  function dialogKeys(e:React.KeyboardEvent){if(e.key==='Escape'){e.preventDefault();close()}if(e.key==='Tab'){const items=dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)');if(!items?.length)return;const first=items[0],last=items[items.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}
  return <div className="payments-page">
@@ -48,7 +54,7 @@ export default function Payments({bookings,payments,label,onRefresh,initialBooki
    {name:'Total stay value',amount:stayTotal,detail:'Across non-cancelled reservations',icon:ReceiptText}
   ].map((s,i)=><div className={'stat '+(i===0?'feature':'')} key={s.name}><div>{s.name}<s.icon size={18}/></div><strong>{money(s.amount/100)}</strong><small>{s.detail}</small></div>)}</div>
   <div className="toolbar payment-toolbar"><div className="tabs" aria-label="Payment views">{['Room balances','Payment history'].map(v=><button key={v} className={view===v?'active':''} aria-pressed={view===v} onClick={()=>setView(v)}>{v==='Payment history'?<History size={16}/>:<ReceiptText size={16}/>}{v}</button>)}</div><div className="actions"><button className="btn" disabled={loading||!eligible('Refund').length} onClick={()=>open('Refund')}><Undo2 size={16}/> Record refund</button><button className="btn primary" disabled={loading||!eligible('Payment').length} onClick={()=>open('Payment')}><Plus size={16}/> Record payment</button></div></div>
-  <section className="panel payment-panel"><div className="panel-title"><div><h2>{view}</h2><p>{view==='Room balances'?'Review each stay and record full or partial payments.':'Every payment and refund, saved against its reservation.'}</p></div>{view==='Payment history'&&<button className="btn" onClick={exportHistory} disabled={!history.length}><Download size={16}/> Export history</button>}</div>
+  <section className="panel payment-panel"><div className="panel-title"><div><h2>{view}</h2><p>{view==='Room balances'?'Review each stay and record full or partial payments.':'Every payment and refund, saved against its reservation.'}</p></div><ExportOptions getReport={getReport} disabled={loading||!(view==='Room balances'?roomBalances:history).length}/></div>
    <div className="payment-filters"><div className="search"><Search size={18}/><input aria-label="Search payments" placeholder="Search guest, room or reference" value={query} onChange={e=>setQuery(e.target.value)}/></div><label>Room<select value={room} onChange={e=>setRoom(e.target.value)}><option value="All">All rooms</option>{rooms.map(r=><option key={r.id} value={r.id}>{label(r.id)}</option>)}</select></label>
    {view==='Room balances'?<label>Balance status<select value={status} onChange={e=>setStatus(e.target.value)}>{['Outstanding','Unpaid','Paid','Cancelled','All'].map(s=><option key={s}>{s}</option>)}</select></label>:<><label>Transaction type<select value={kind} onChange={e=>setKind(e.target.value)}>{['All','Payment','Refund','Opening balance'].map(k=><option key={k}>{k}</option>)}</select></label><label>From<input type="date" value={from} max={to||today()} onChange={e=>setFrom(e.target.value)}/></label><label>To<input type="date" value={to} min={from} max={today()} onChange={e=>setTo(e.target.value)}/></label></>}
    </div>

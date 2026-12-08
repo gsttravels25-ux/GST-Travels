@@ -9,9 +9,9 @@ Open `DEPLOYMENT-GUIDE.html` in your browser for a readable version of these ins
 ## What works
 
 - All 18 rooms: Ground 4 Double; Floor 1 3 Double + 1 Triple; Floor 2 2 Double + 2 Triple; Floor 3 4 Double; Floor 4 2 Double.
-- Room calendar, floor dashboard, reservation search and CSV export.
+- Room calendar, floor dashboard, reservation search and PDF, Excel (.xlsx) and CSV exports.
 - Create, edit and cancel bookings; record check-in / check-out.
-- Payments page with room balances, partial or full payments, refunds, and searchable payment history with CSV export. These are records, not payment processing.
+- Payments page with room balances, partial or full payments, refunds, and searchable payment history with PDF, Excel and CSV exports. These are records, not payment processing.
 - Private customer document uploads, Windows scanner detection and single-page scanning, and old-document lookup while entering a guest name.
 - Server-side room/night conflict protection using a database unique key and transaction.
 - Rename room labels, set default nightly rates and housekeeping flags.
@@ -238,6 +238,8 @@ Open **Payments** in the sidebar to review outstanding, unpaid, paid or cancelle
 
 The **Payment history** tab supports guest/room/reference search, room and transaction-type filters, payment date ranges, and export of the filtered history. Payments and refunds remain in the ledger. Correct a payment by recording a refund; cancelling a booking preserves its history and permits refunds only. Refunds record money you have already returned to the guest.
 
+Use **Export PDF**, **Export Excel**, or **CSV** in Guest stays, Payments (both Room balances and Payment history), or Settings. Guest stay exports include every result in the current category and search, including all check-out pages. Payment exports follow the current search, room, status/type, date and reservation filters. Settings exports the complete guest stay register. PDF reports include Hotel Surya's name, sun mark, green/cream/gold website colors, totals, generation time in India, repeating table headings and page numbers. Excel downloads are real `.xlsx` workbooks with numeric amounts, date cells and phone numbers preserved as text. Reports are generated in the browser; exporting does not modify saved records or include customer document files.
+
 The new `0002_payments.sql` migration preserves existing paid amounts as **Opening balance** entries. Their original dates and methods are unknown, and date filters exclude those entries. An initial amount paid when creating a reservation is recorded with today's India date and an unspecified method. Use Payments for later transactions with a specific method. Existing reservations' paid totals are calculated from the ledger and cannot be overwritten in the reservation form.
 
 **For an existing installation, apply the new migration before using the updated app:** run `npm run db:local` for local development. For production, back up D1, run `npm run db:remote`, deploy the updated Worker with `npm run worker:deploy`, then deploy the updated frontend. This feature does not connect a payment gateway or charge guests.
@@ -358,7 +360,7 @@ To rotate the Worker secret, update Cloudflare's secret and Netlify's `WORKER_AP
 
 The new database starts empty. This ZIP contains source code, not a copy of the ChatGPT-hosted database. Existing bookings are **not automatically migrated**. If you have started using the earlier app, export its reservations first and re-enter/check them in the new app before switching operations. There is no CSV import feature in this version.
 
-You can export reservations from the app as CSV. CSV is useful for reporting but is **not a full database backup**. For a full D1 SQL export, run:
+You can export guest stays as PDF, Excel or CSV. These reports are **not a full database backup**. For a full D1 SQL export, run:
 
 ```bat
 mkdir backups

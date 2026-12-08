@@ -1,5 +1,15 @@
 # Verification report
 
+PDF and Excel export update validated on 8 December 2026:
+
+- `npm run build`: passed. Export libraries are loaded when an export is requested.
+- `npm test`: 112 passed, 0 failed. Export coverage includes all filtered check-outs across pagination, exact paise balances, signed refunds, unknown opening dates, real XLSX packages, literal spreadsheet text, typed dates and amounts, and a 2,500-record workbook.
+- Generated guest and payment PDFs were rendered with Poppler and visually reviewed for Hotel Surya branding, website colors, Latin/Hindi text, wrapped cells, repeating headers, footers and page numbers. Independent PDF extraction confirmed every record in a 35-row register and every phrase of a payment note continued across four pages.
+- The bundled PDF fonts cover Latin and Devanagari text. Unsupported characters produce an actionable error directing the user to Excel, which preserves the original text.
+- `npm audit --omit=dev`: no known production dependency vulnerabilities.
+- Browser interaction checks remain unverified: the browser access host and native computer-use connection were unavailable. Real browser downloads, responsive export controls, and the large-export blob worker should receive a browser smoke test before deployment.
+- No production deployment or database migration was performed.
+
 Payment and customer document updates validated on 4 December 2026 in an isolated development environment.
 
 - `npm run build`: passed (TypeScript + Vite production bundle).
